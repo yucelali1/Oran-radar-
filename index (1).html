@@ -25,4 +25,124 @@ const scores=new Map();for(const {r,w} of candidates){const k=r.h+'-'+r.a;scores
 $('predictionScores').textContent='Muhtemel skorlar: '+[...scores].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,w])=>`${k} (%${(100*w/total).toFixed(1)})`).join(' · ');
 }
 function render(){let batch=found.slice(shown,shown+50);$('rows').insertAdjacentHTML('beforeend',batch.map(r=>`<div class="match"><small>${esc(r.dt)} · ${esc(leagues[r.Div]||r.Div)}</small><strong>${esc(r.HomeTeam)} ${r.h} – ${r.a} ${esc(r.AwayTeam)}</strong><small>İY ${esc(half(r))} · Oran ${r.o.toFixed(2)}</small></div>`).join(''));shown+=batch.length;$('more').hidden=shown>=found.length;if(!found.length)$('rows').textContent='Eşleşme yok.'}$('more').onclick=render;$('export').onclick=()=>{let rows=[['Tarih','Lig','Ev','Dep','Oran','İY','MS'],...found.map(r=>[r.dt,r.Div,r.HomeTeam,r.AwayTeam,r.o,half(r),r.h+'-'+r.a])];let csv='\uFEFF'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='oran-radar.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
-</script></body></html>
+const couponSection = document.createElement('section');
+couponSection.innerHTML = `
+<h2>06 / HAZIR KUPON</h2>
+<p id="couponStatus">Güncel maçlar yükleniyor...</p>
+<button id="couponRun">OTOMATİK ANALİZ ET</button>
+<div id="couponResults"></div>
+<small>Geçmiş sonuçlar kazanma garantisi değildir.</small>
+`;
+document.querySelector('main').appendChild(couponSection);
+
+async function runCoupon(){
+  await ready;
+  const status = $('couponStatus');
+  const results = $('couponResults');
+  results.innerHTML = '';
+  $('couponRun').disabled = true;
+
+  try {
+    const response = await fetch('./odds.json?t='+Date.now());
+    if(!response.ok) throw Error('Oran dosyasi bulunamadi');
+    const feed = await response.json();
+    const archive = [...data.values()];
+    const matches = [];
+    const labels = {H:'MS 1',D:'MS X',A:'MS 2'};
+
+    for(const row of feed.response || []){
+      if(!row.teams?.home?.name || !row.teams?.away?.name) continue;
+      if(Date.parse(row.fixture.date)<=Date.now()) continue;
+
+      const bookmaker = row.bookmakers.find(b=>b.id===8);
+      const values = bookmaker?.bets.find(b=>b.id===1)?.values || [];
+      const current = {};
+
+      for(const v of values){
+        const key = {Home:'H',Draw:'D',Away:'A'}[v.value];
+        if(key) current[key] = num(v.odd);
+      }
+
+      if(!['H','D','A'].every(k=>current[k]>1)) continue;
+
+      const similar = archive.filter(r=>
+        ['H','D','A'].every(k=>{
+          const o = odds(r,k,'B365','');
+          return o>1 && Math.abs(o-current[k])<=0.10;
+        })
+      );
+
+      const n = similar.length;
+      const frequencies = ['H','D','A'].map(k=>({
+        key:k,
+        odd:current[k],
+        pct:n?100*similar.filter(r=>outcome(r)===k).length/n:0
+      })).sort((a,b)=>b.pct-a.pct);
+
+      const scores = {};
+      for(const r of similar){
+        const s = r.h+'-'+r.a;
+        scores[s]=(scores[s]||0)+1;
+      }
+
+      matches.push({
+        name:row.teams.home.name+' - '+row.teams.away.name,
+        league:row.league.name,
+        n,
+        frequencies,
+        scores:Object.entries(scores)
+          .sort((a,b)=>b[1]-a[1]).slice(0,3)
+      });
+    }
+
+    matches.sort((a,b)=>
+      Number(b.n>=30)-Number(a.n>=30) ||
+      b.frequencies[0].pct-a.frequencies[0].pct
+    );
+
+    status.textContent =
+      feed.date+' | '+matches.length+' mac | '+
+      archive.length+' arsiv kaydi'+
+      (feed.complete?'':' | Sinirli API verisi');
+
+    if(!archive.length){
+      results.textContent='Once CSV arsivini yukle.';
+      return;
+    }
+
+    for(const m of matches){
+      results.insertAdjacentHTML('beforeend',`
+        <div class="match">
+          <small>${esc(m.league)}</small>
+          <strong>${esc(m.name)}</strong>
+          <p>Gecmis eslesme: ${m.n}</p>
+          ${m.frequencies.map(f=>`
+            <div class="stat">
+              ${labels[f.key]} | Oran: ${f.odd.toFixed(2)}
+              <b>${m.n>=30?'%'+f.pct.toFixed(1):'—'}</b>
+            </div>
+          `).join('')}
+          <p>${m.n>=30?
+            'One cikan sonuc: '+labels[m.frequencies[0].key]:
+            'Yeterli gecmis veri yok'}</p>
+          <small>${m.n>=30?
+            'Sik skorlar: '+m.scores.map(s=>s[0]).join(' / '):
+            'En az 30 eslesme gerekli'}</small>
+        </div>
+      `);
+    }
+
+    if(!matches.length){
+      results.textContent='Analize uygun baslamamis mac yok.';
+    }
+
+  } catch(e){
+    status.textContent='Hata: '+e.message;
+  } finally {
+    $('couponRun').disabled=false;
+  }
+}
+
+$('couponRun').onclick=runCoupon;
+runCoupon();
+            </script></body></html>
