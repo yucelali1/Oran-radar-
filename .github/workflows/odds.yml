@@ -1,0 +1,37 @@
+name: ORAN RADAR API TEST
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test odds
+        env:
+          API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+
+          date = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+          url = f"https://v3.football.api-sports.io/odds?date={date}&bet=1"
+
+          req = urllib.request.Request(url, headers={
+              "x-apisports-key": os.environ["API_KEY"]
+          })
+
+          with urllib.request.urlopen(req) as r:
+              d = json.load(r)
+
+          print("Errors:", d.get("errors"))
+          print("Results:", d.get("results"))
+          print("Pages:", d.get("paging"))
+
+          if d.get("errors") or not d.get("response"):
+              raise SystemExit("Oran verisi alinamadi")
+
+          print("ORAN VERISI BASARIYLA ALINDI")
+          PY
