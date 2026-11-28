@@ -8,10 +8,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: oran-radar-odds
-  cancel-in-progress: false
-
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -31,9 +27,9 @@ jobs:
           now = datetime.now(ZoneInfo("Europe/Istanbul"))
           date = now.date().isoformat()
           rows = []
-          page = 1
+          total = 1
 
-          while page <= 15:
+          for page in range(1, 4):
               url = f"https://v3.football.api-sports.io/odds?date={date}&bet=1&page={page}"
 
               req = urllib.request.Request(url, headers={
@@ -52,8 +48,8 @@ jobs:
               if page >= total:
                   break
 
-              page += 1
-              time.sleep(7)
+              if page < 3:
+                  time.sleep(7)
 
           if not rows:
               raise SystemExit("Oran bulunamadi")
