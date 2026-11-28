@@ -1,37 +1,82 @@
-name: ORAN RADAR API TEST
+name: ORAN RADAR ODDS
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oran-radar-odds
+  cancel-in-progress: false
 
 jobs:
-  test:
+  update:
     runs-on: ubuntu-latest
     steps:
-      - name: Test odds
+      - uses: actions/checkout@v5
+
+      - name: Fetch odds
         env:
           API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request
+          import os, json, time
+          import urllib.request
           from datetime import datetime
           from zoneinfo import ZoneInfo
 
-          date = datetime.now(ZoneInfo("Europe/Istanbul")).date()
-          url = f"https://v3.football.api-sports.io/odds?date={date}&bet=1"
+          now = datetime.now(ZoneInfo("Europe/Istanbul"))
+          date = now.date().isoformat()
+          rows = []
+          page = 1
 
-          req = urllib.request.Request(url, headers={
-              "x-apisports-key": os.environ["API_KEY"]
-          })
+          while page <= 15:
+              url = f"https://v3.football.api-sports.io/odds?date={date}&bet=1&page={page}"
 
-          with urllib.request.urlopen(req) as r:
-              d = json.load(r)
+              req = urllib.request.Request(url, headers={
+                  "x-apisports-key": os.environ["API_KEY"]
+              })
 
-          print("Errors:", d.get("errors"))
-          print("Results:", d.get("results"))
-          print("Pages:", d.get("paging"))
+              with urllib.request.urlopen(req, timeout=45) as r:
+                  d = json.load(r)
 
-          if d.get("errors") or not d.get("response"):
-              raise SystemExit("Oran verisi alinamadi")
+              if d.get("errors"):
+                  raise SystemExit(str(d["errors"]))
 
-          print("ORAN VERISI BASARIYLA ALINDI")
+              rows.extend(d.get("response", []))
+              total = d.get("paging", {}).get("total", 1)
+
+              if page >= total:
+                  break
+
+              page += 1
+              time.sleep(7)
+
+          if not rows:
+              raise SystemExit("Oran bulunamadi")
+
+          with open("odds.json", "w") as f:
+              json.dump({
+                  "date": date,
+                  "updated_at": now.isoformat(),
+                  "results": len(rows),
+                  "complete": page >= total,
+                  "response": rows
+              }, f, ensure_ascii=False)
+
+          print("Alinan kayit:", len(rows))
           PY
+
+      - name: Save odds
+        run: |
+          git config user.name "Oran Radar Bot"
+          git config user.email "radar@users.noreply.github.com"
+          git add odds.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update daily odds"
+            git pull --rebase
+            git push
+          fi
